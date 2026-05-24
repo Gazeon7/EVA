@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EVA Debug</title>
+    <style>
+        :root {
+            --bg: #1a1a2e;
+            --surface: #16213e;
+            --text: #e0e0e0;
+            --accent: #7c83ff;
+            --border: #2a2a4a;
+            --muted: #888;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: system-ui, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            padding: 20px;
+        }
+        header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 16px;
+        }
+        h1 { font-size: 1.2rem; }
+        .controls {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+        }
+        button {
+            padding: 6px 14px;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            background: var(--surface);
+            color: var(--text);
+            cursor: pointer;
+            font-size: 0.85rem;
+        }
+        button:hover { background: var(--accent); color: #fff; }
+        select {
+            padding: 6px 8px;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            background: var(--surface);
+            color: var(--text);
+            font-size: 0.85rem;
+        }
+        label { font-size: 0.85rem; display: flex; align-items: center; gap: 4px; cursor: pointer; }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.8rem;
+        }
+        th, td {
+            padding: 6px 10px;
+            text-align: left;
+            border-bottom: 1px solid var(--border);
+            white-space: nowrap;
+        }
+        th {
+            background: var(--surface);
+            position: sticky;
+            top: 0;
+            z-index: 1;
+        }
+        tr:hover { background: rgba(124,131,255,0.08); }
+        td.details {
+            max-width: 320px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .state-tag {
+            display: inline-block;
+            padding: 1px 6px;
+            border-radius: 4px;
+            font-size: 0.72rem;
+            background: var(--surface);
+        }
+        .state-speaking { color: #4caf50; }
+        .state-thinking { color: #ff9800; }
+        .state-listening { color: #2196f3; }
+        .state-interrupted { color: #f44336; }
+        .state-idle { color: var(--muted); }
+        #status { font-size: 0.8rem; color: var(--muted); margin-left: 12px; }
+        .empty { text-align: center; color: var(--muted); padding: 40px; }
+    </style>
+</head>
+<body>
+    <header>
+        <div style="display:flex;align-items:center;">
+            <h1>EVA-CORE Debug Events</h1>
+            <span id="status"></span>
+        </div>
+        <div class="controls">
+            <label>
+                <input type="checkbox" id="auto-refresh"> 自动刷新
+            </label>
+            <select id="count-select">
+                <option value="50">50</option>
+                <option value="100" selected>100</option>
+                <option value="200">200</option>
+                <option value="500">500</option>
+            </select>
+            <button id="refresh-btn">刷新</button>
+            <button id="clear-btn">清空</button>
+        </div>
+    </header>
+
+    <table>
+        <thead>
+            <tr>
+                <th>Seq</th>
+                <th>时间</th>
+                <th>分类</th>
+                <th>事件</th>
+                <th>状态</th>
+                <th>Generation</th>
+                <th>详情</th>
+            </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+    </table>
+    <div id="empty-msg" class="empty" style="display:none;">暂无事件</div>
+
+    <script>
+        const tbody = document.getElementById("tbody");
+        const emptyMsg = document.getElementById("empty-msg");
+        const refreshBtn = document.getElementById("refresh-btn");
+        const clearBtn = document.getElementById("clear-btn");
+        const autoRefresh = document.getElementById("auto-refresh");
+        const countSelect = document.getElementById("count-select");
+        const statusEl = document.getElementById("status");
+
+        let interval = null;
+
+        function stateClass(state) {
+            if (!state) return "";
+            if (state.includes("speaking")) return "state-speaking";
+            if (state.includes("thinking")) return "state-thinking";
+            if (state.includes("listening")) return "state-listening";
+            if (state.includes("interrupt")) return "state-interrupted";
+            return "state-idle";
+        }
+
+        function formatDetails(details) {
+            if (!details || Object.keys(details).length === 0) return "-";
+            const entries = Object.entries(details).slice(0, 3);
+            return entries.map(([k, v]) => {
+                let s = String(v);
+                if (s.length > 60) s = s.slice(0, 57) + "...";
+                return `${k}=${s}`;
+            }).join(", ");
+        }
+
+        async function fetchEvents() {
+            const n = countSelect.value;
+            try {
+                const res = await fetch(`/admin/eva-core/events?n=${n}`);
+                const events = await res.json();
+                render(events);
+                statusEl.textContent = `(${events.length} 条)`;
+            } catch (err) {
+                statusEl.textContent = "加载失败";
+            }
+        }
+
+        function render(events) {
+            if (!events || events.length === 0) {
+                tbody.innerHTML = "";
+                emptyMsg.style.display = "block";
+                return;
+            }
+            emptyMsg.style.display = "none";
+            // 倒序：最新事件在前
+            const reversed = events.slice().reverse();
+            tbody.innerHTML = reversed.map(e => `
+                <tr>
+                    <td>${e.seq}</td>
+                    <td>${e.timestamp}</td>
+                    <td>${e.category}</td>
+                    <td>${e.event}</td>
+                    <td><span class="state-tag ${stateClass(e.state)}">${e.state}</span></td>
+                    <td>${e.generation}</td>
+                    <td class="details" title="${JSON.stringify(e.details)}">${formatDetails(e.details)}</td>
+                </tr>
+            `).join("");
+        }
+
+        async function clearEvents() {
+            try {
+                await fetch("/admin/eva-core/events/clear", { method: "POST" });
+                await fetchEvents();
+            } catch (err) {
+                statusEl.textContent = "清空失败";
+            }
+        }
+
+        function toggleAutoRefresh() {
+            if (autoRefresh.checked) {
+                interval = setInterval(fetchEvents, 2000);
+            } else {
+                clearInterval(interval);
+                interval = null;
+            }
+        }
+
+        refreshBtn.addEventListener("click", fetchEvents);
+        clearBtn.addEventListener("click", clearEvents);
+        autoRefresh.addEventListener("change", toggleAutoRefresh);
+        countSelect.addEventListener("change", fetchEvents);
+
+        fetchEvents();
+    </script>
+</body>
+</html>

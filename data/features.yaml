@@ -1,0 +1,10 @@
+features:
+  stt: true
+  tts: true
+  adaptive_router: true
+  wake_word: false
+  speaker_verification: false
+  emotion_detection: false
+  proactive_care: false
+  web_search: true
+  auto_maintenance: false

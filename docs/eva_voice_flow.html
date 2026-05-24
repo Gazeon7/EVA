@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>EVA 语音对话流程</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: #111; color: #e0e0e0; font-family: -apple-system, "Segoe UI", Roboto, sans-serif; padding: 40px 20px; }
+h1 { text-align: center; color: #fff; font-size: 22px; margin-bottom: 40px; }
+.flow { max-width: 700px; margin: 0 auto; position: relative; }
+.step { position: relative; margin-bottom: 0; }
+
+/* 连接线 */
+.arrow { width: 2px; height: 32px; background: #555; margin: 0 auto; position: relative; }
+.arrow::after { content: ''; position: absolute; bottom: -5px; left: 50%; transform: translateX(-50%); border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 6px solid #555; }
+
+.arrow-label { text-align: center; font-size: 12px; color: #888; margin: 4px 0; font-style: italic; }
+
+/* 节点样式 */
+.box { padding: 14px 20px; border-radius: 10px; font-size: 14px; line-height: 1.6; position: relative; }
+.box .fn { font-size: 12px; color: #aaa; margin-top: 6px; font-family: "Cascadia Code", "Fira Code", monospace; }
+.box .note { font-size: 12px; color: #aaa; margin-top: 4px; }
+
+/* 蓝色 = 用户操作 */
+.user { background: #1e3a5f; border: 1px solid #2563eb; color: #93c5fd; }
+.user b { color: #60a5fa; }
+
+/* 绿色 = 后端处理 */
+.backend { background: #14532d; border: 1px solid #16a34a; color: #86efac; }
+.backend b { color: #4ade80; }
+
+/* 紫色 = 状态变更 */
+.state { background: #3b0764; border: 1px solid #9333ea; color: #d8b4fe; text-align: center; font-weight: 600; font-size: 15px; }
+.state b { color: #c084fc; }
+
+/* 红色 = 打断 */
+.interrupt { background: #450a0a; border: 1px solid #dc2626; color: #fca5a5; }
+.interrupt b { color: #f87171; }
+
+/* 黄色 = 决策 */
+.decision { background: #422006; border: 1px solid #d97706; color: #fde68a; text-align: center; border-radius: 4px; transform: rotate(0deg); }
+.decision b { color: #fbbf24; }
+
+/* 灰色 = 结束 */
+.done { background: #1f2937; border: 1px solid #4b5563; color: #9ca3af; text-align: center; }
+
+/* 分支布局 */
+.branch { display: flex; gap: 16px; margin: 0 auto; justify-content: center; }
+.branch-col { flex: 1; max-width: 320px; }
+.branch-col .box { font-size: 13px; }
+.branch-label { text-align: center; font-size: 12px; color: #888; margin-bottom: 6px; font-weight: 600; }
+
+/* 打断详情列表 */
+.interrupt-list { margin-top: 10px; }
+.interrupt-list div { padding: 4px 0; border-bottom: 1px solid rgba(220,38,38,0.2); }
+.interrupt-list div:last-child { border: none; }
+
+/* 合并点 */
+.merge-arrow { display: flex; justify-content: center; align-items: center; height: 32px; }
+.merge-arrow .line { width: 2px; height: 16px; background: #555; }
+.merge-arrow .arrow-down { width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 6px solid #555; }
+.merge-line-left, .merge-line-right { flex: 1; height: 1px; background: #555; }
+
+/* 代码高亮 */
+code { background: rgba(255,255,255,0.1); padding: 2px 6px; border-radius: 4px; font-size: 12px; font-family: "Cascadia Code", "Fira Code", monospace; }
+</style>
+</head>
+<body>
+<h1>EVA 语音对话流程图</h1>
+<div class="flow">
+
+<!-- 1. 用户点击麦克风 -->
+<div class="step">
+<div class="box user">
+    <b>用户点击麦克风</b>
+    <div class="fn">frontend: startRecording()</div>
+    <div class="fn">ws.send({"type": "speech_start"})</div>
+</div>
+</div>
+
+<div class="arrow"></div>
+
+<!-- 2. 后端收到 speech_start -->
+<div class="step">
+<div class="box backend">
+    <b>后端收到 speech_start</b>
+    <div class="fn">handle_speech_start()</div>
+    <div class="note">voiceprint_needed = 声纹已注册且未验证</div>
+</div>
+</div>
+
+<div class="arrow"></div>
+
+<!-- 3. 决策：EVA 状态 -->
+<div class="step">
+<div class="box decision">
+    <b>EVA 当前状态?</b>
+    <div class="note">should_interrupt = state ∉ (IDLE, USER_SPEAKING) <br/>∧ is_output_active() ∧ ¬voiceprint_needed</div>
+</div>
+</div>
+
+<div class="arrow"></div>
+
+<!-- 分支 -->
+<div class="branch">
+    <!-- 左：空闲 -->
+    <div class="branch-col">
+        <div class="branch-label">空闲 (IDLE / LISTENING)</div>
+        <div class="box backend">
+            <b>不打断</b>
+            <div class="note">should_interrupt = False</div>
+            <div class="fn">_stt_generation_at_recording = _stt_generation</div>
+            <div class="fn">start_recording()</div>
+            <div class="fn">启动 decode_loop task</div>
+        </div>
+    </div>
+    <!-- 右：正在输出 -->
+    <div class="branch-col">
+        <div class="branch-label">正在输出 (SPEAKING / THINKING)</div>
+        <div class="box interrupt">
+            <b>触发 interrupt()</b>
+            <div class="interrupt-list">
+                <div>① <code>_generation += 1</code> 旧回调全部失效</div>
+                <div>② cancel 旧 _chat_task</div>
+                <div>③ 清空 _tts_queue</div>
+                <div>④ 快照已说内容 → interrupted_turn</div>
+                <div>⑤ reset STT pipeline</div>
+                <div>⑥ state → INTERRUPTED</div>
+            </div>
+            <div class="fn" style="margin-top:8px">然后同样执行 start_recording()</div>
+        </div>
+    </div>
+</div>
+
+<div class="arrow"></div>
+<div class="arrow-label">两条路径汇合 ↓</div>
+
+<!-- 4. state → USER_SPEAKING -->
+<div class="step">
+<div class="box state">state → <b>USER_SPEAKING</b></div>
+</div>
+
+<div class="arrow"></div>
+
+<!-- 5. 用户说话 -->
+<div class="step">
+<div class="box user">
+    <b>用户说话中...</b>
+    <div class="fn">前端: onaudioprocess → ws.send(pcm bytes)</div>
+    <div class="fn">后端: feed_audio → Sherpa-ONNX 流式转写</div>
+</div>
+</div>
+
+<div class="arrow"></div>
+
+<!-- 6. STT partial -->
+<div class="step">
+<div class="box backend">
+    <b>STT 实时转写</b>
+    <div class="fn">handle_stt_partial(text) → ws.send STT_PARTIAL</div>
+    <div class="note">前端显示为灰色斜体临时结果</div>
+</div>
+</div>
+
+<div class="arrow"></div>
+
+<!-- 7. 用户停止说话 -->
+<div class="step">
+<div class="box user">
+    <b>用户停止说话 (静音 1.2s)</b>
+    <div class="fn">前端: onSilence → ws.send({"type": "speech_end"})</div>
+</div>
+</div>
+
+<div class="arrow"></div>
+
+<!-- 8. state → LISTENING -->
+<div class="step">
+<div class="box state">state → <b>LISTENING</b></div>
+</div>
+
+<div class="arrow"></div>
+
+<!-- 9. STT final -->
+<div class="step">
+<div class="box backend">
+    <b>STT 产出最终结果</b>
+    <div class="fn">handle_stt_final(text)</div>
+    <div class="note">text = _brain.postprocess_stt(text) ← 字典纠正</div>
+</div>
+</div>
+
+<div class="arrow"></div>
+
+<!-- 10. 决策：generation 检查 -->
+<div class="step">
+<div class="box decision">
+    <b>stt_generation == stt_generation_at_recording ?</b>
+    <div class="note">不匹配 = 已被后续打断，丢弃结果</div>
+</div>
+</div>
+
+<div class="arrow"></div>
+
+<!-- 11. 启动对话 -->
+<div class="step">
+<div class="box backend">
+    <b>启动 LLM 对话</b>
+    <div class="fn">current_gen = self._generation  ← 捕获当前值</div>
+    <div class="fn">_run_chat_stream(text, generation=current_gen)</div>
+    <div class="note">_active_turn = ActiveTurn(generation, text)</div>
+    <div class="note">segmenter.reset(), drain tts_queue</div>
+</div>
+</div>
+
+<div class="arrow"></div>
+
+<!-- 12. state → THINKING -->
+<div class="step">
+<div class="box state">state → <b>THINKING</b></div>
+</div>
+
+<div class="arrow"></div>
+
+<!-- 13. LLM 流式 -->
+<div class="step">
+<div class="box backend">
+    <b>LLM 流式生成</b>
+    <div class="fn">_brain.chat_stream(text, send_chunk, send_done)</div>
+    <div class="note">provider.stream() → async for chunk</div>
+    <div class="note">25 秒超时保护 (asyncio.wait_for)</div>
+</div>
+</div>
+
+<div class="arrow"></div>
+
+<!-- 14. 并行分支 -->
+<div class="step">
+<div class="box backend">
+    <b>每个 token chunk 并行处理</b>
+    <div class="fn">send_chunk(chunk) → ws.send CHUNK → 前端逐字追加</div>
+    <div class="fn">segmenter.add(chunk) → 按标点分句 → tts_queue</div>
+    <div class="note">每个回调第一行: if _generation != generation: return ← 过期检查</div>
+</div>
+</div>
+
+<div class="arrow"></div>
+
+<!-- 15. state → SPEAKING -->
+<div class="step">
+<div class="box state">state → <b>SPEAKING</b> <span style="font-size:12px;color:#aaa">(首段 TTS 入队时)</span></div>
+</div>
+
+<div class="arrow"></div>
+
+<!-- 16. TTS 播放 -->
+<div class="step">
+<div class="box backend">
+    <b>TTS 合成 & 播放</b>
+    <div class="fn">_tts_loop(): queue.get() → _tts.synthesize(segment) → ws.send bytes</div>
+    <div class="note">前端: AudioContext decodeAudioData → 播放队列</div>
+</div>
+</div>
+
+<div class="arrow"></div>
+
+<!-- 17. LLM 完成 -->
+<div class="step">
+<div class="box backend">
+    <b>LLM 输出完毕</b>
+    <div class="fn">send_done(full_text)</div>
+    <div class="note">segmenter.flush() 剩余文本 → tts_queue</div>
+    <div class="note">sentinel → tts_queue (通知 TTS 结束)</div>
+    <div class="fn">ws.send DONE</div>
+</div>
+</div>
+
+<div class="arrow"></div>
+
+<!-- 18. TTS 播完 -->
+<div class="step">
+<div class="box backend">
+    <b>TTS 播放完毕</b>
+    <div class="fn">_tts_loop: queue.get() 收到 sentinel → break</div>
+    <div class="fn">finally: _active_turn = None, _interrupted_turn = None</div>
+</div>
+</div>
+
+<div class="arrow"></div>
+
+<!-- 19. 结束 -->
+<div class="step">
+<div class="box state">state → <b>LISTENING</b></div>
+</div>
+
+<div class="arrow"></div>
+
+<div class="step">
+<div class="box done">等待下一轮语音输入...</div>
+</div>
+
+</div>
+</body>
+</html>

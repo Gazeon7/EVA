@@ -1,0 +1,23 @@
+providers:
+  - name: mimo
+    api_key_env: MIMO_API_KEY
+    base_url_env: MIMO_BASE_URL
+    model: mimo-v2-pro
+    priority: 0
+    temperature: 0.3
+    max_tokens: 1024
+
+  - name: deepseek
+    api_key_env: DEEPSEEK_API_KEY
+    base_url: https://api.deepseek.com/v1
+    model: deepseek-chat
+    priority: 1
+    temperature: 0.5
+    max_tokens: 2048
+
+  - name: ollama
+    base_url: http://localhost:11434/v1
+    model: qwen2.5:7b
+    priority: 99
+    temperature: 0.5
+    max_tokens: 2048
