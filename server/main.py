@@ -87,6 +87,14 @@ async def startup() -> None:
         ws_manager.set_stt_pipeline(stt)
         logger.info("STT streaming pipeline initialized")
 
+    # 初始化唤醒词引擎
+    if app.state.features.enabled("wake_word"):
+        from server.wakeup.engine import WakeWordEngine
+
+        ww = WakeWordEngine(model_dir=config.STT_STREAMING_MODEL)
+        ws_manager.runtime.set_wake_word_engine(ww)
+        logger.info("WakeWordEngine initialized")
+
     # 初始化 TTS 引擎
     if app.state.features.enabled("tts"):
         from server.tts.engine import TTSEngine

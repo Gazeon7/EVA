@@ -18,7 +18,7 @@
 
 目标：让用户无需手动触发即可进入对话。
 
-- [ ] 接入 openWakeWord
+- [x] 接入 sherpa-onnx KeywordSpotter（唤醒词：EVA）
 - [ ] 保留手动触发作为 fallback
 - [ ] 增加 wake_word 特性开关
 - [ ] 验证误触发率与唤醒延迟

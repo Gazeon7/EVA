@@ -33,6 +33,7 @@ class VoiceRuntime:
         self._stt_pipeline: Any | None = None
         self._tts: Any | None = None
         self._voiceprint: object | None = None
+        self._wake_word_engine: object | None = None
 
         self._state = RuntimeState.IDLE
         self._generation = 0
@@ -92,6 +93,8 @@ class VoiceRuntime:
             features.append("tts")
         if self._voiceprint:
             features.append("voiceprint")
+        if self._wake_word_engine:
+            features.append("wake_word")
         return features
 
     def set_brain(self, brain: Any) -> None:
@@ -114,12 +117,23 @@ class VoiceRuntime:
         self._voiceprint = vp
         self._debug_event("dependency", "voiceprint_attached")
 
+    def set_wake_word_engine(self, engine: object) -> None:
+        self._wake_word_engine = engine
+        self._debug_event("dependency", "wakeword_attached")
+
     def set_language(self, language: str) -> None:
         if self._stt_pipeline:
             self._stt_pipeline.set_language(language)
             self._debug_event("stt", "language_set", language=language or "auto")
 
     def feed_audio(self, data: bytes) -> None:
+        if self._wake_word_engine and self._state in (RuntimeState.IDLE, RuntimeState.LISTENING):
+            self._wake_word_engine.feed(data)
+            if self._wake_word_engine.is_triggered:
+                self._debug_event("wake_word", "detected")
+                self._wake_word_engine.reset()
+                asyncio.get_event_loop().create_task(self.handle_speech_start())
+
         if self._stt_pipeline:
             self._stt_pipeline.feed_audio(data)
 

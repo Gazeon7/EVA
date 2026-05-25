@@ -2,7 +2,7 @@ features:
   stt: true
   tts: true
   adaptive_router: true
-  wake_word: false
+  wake_word: true
   speaker_verification: false
   emotion_detection: false
   proactive_care: false

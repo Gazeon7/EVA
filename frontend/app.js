@@ -21,6 +21,7 @@
         EVA_BUSY: "eva_busy",
     };
     let micState = MicState.IDLE;
+    let wakeWordEnabled = false;
 
     // --- 语音检测参数 ---
     const SILENCE_TIMEOUT_MS = 1200;
@@ -84,6 +85,10 @@
     function handleMessage(msg) {
         switch (msg.type) {
             case "hello":
+                if (Array.isArray(msg.data.features) && msg.data.features.includes("wake_word")) {
+                    wakeWordEnabled = true;
+                    startRecording();
+                }
                 break;
             case "user_text":
                 addMessage("user", msg.data.text);
@@ -221,7 +226,7 @@
                 lastTtsEndTime = Date.now();
                 if (micState === MicState.EVA_BUSY) {
                     micState = MicState.LISTENING;
-                    if (audioCtx) statusText.textContent = "聆听中";
+                    if (audioCtx) statusText.textContent = wakeWordEnabled ? "等待唤醒中" : "聆听中";
                 }
             }
             return;
@@ -258,7 +263,7 @@
         if (micState !== MicState.IDLE && micState !== MicState.EVA_BUSY) return;
         micState = MicState.LISTENING;
         micBtn.classList.add("recording");
-        statusText.textContent = "聆听中";
+        statusText.textContent = wakeWordEnabled ? "等待唤醒中" : "聆听中";
 
         stopPlayback();
 
